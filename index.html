@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Academy of Science</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body { background: #f1f5f9; color: #0f172a; user-select: none; }
+    header {
+      background: linear-gradient(135deg, #0f172a, #1e3a8a);
+      color: #fff; padding: 16px; text-align: center;
+      border-bottom: 3px solid #f59e0b; position: sticky; top: 0; z-index: 10;
+    }
+    header h1 { font-size: 20px; letter-spacing: 0.5px; cursor: pointer; }
+    header p { font-size: 12px; color: #cbd5e1; margin-top: 3px; }
+    .container { padding: 14px; max-width: 600px; margin: auto; }
+    .card {
+      background: #fff; border-radius: 10px; padding: 14px; margin-bottom: 10px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.06); display: flex; justify-content: space-between;
+      align-items: center; border-left: 4px solid #1e3a8a;
+    }
+    .card-title { font-weight: 600; font-size: 15px; color: #1e293b; }
+    .card-sub { font-size: 12px; color: #64748b; margin-top: 3px; }
+    .btn {
+      background: #1e3a8a; color: #fff; border: none; padding: 8px 14px;
+      border-radius: 6px; font-size: 13px; font-weight: 600; cursor: pointer;
+    }
+    #viewerModal, #pinModal, #chatModal {
+      display: none; position: fixed; inset: 0; background: #fff; z-index: 50; flex-direction: column;
+    }
+    .modal-bar {
+      background: #0f172a; color: #fff; padding: 12px 16px;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    iframe { width: 100%; height: 100%; border: none; }
+    #pinModal { background: rgba(15, 23, 42, 0.96); justify-content: center; align-items: center; }
+    .pin-box {
+      background: #fff; padding: 24px; border-radius: 12px; width: 85%; max-width: 320px; text-align: center;
+    }
+    .pin-box input {
+      width: 100%; padding: 12px; font-size: 20px; text-align: center; letter-spacing: 6px;
+      margin: 14px 0; border: 2px solid #cbd5e1; border-radius: 8px;
+    }
+    #chatBox { flex: 1; padding: 12px; overflow-y: auto; background: #e2e8f0; display: flex; flex-direction: column; gap: 8px; }
+    .msg { max-width: 78%; padding: 9px 12px; border-radius: 12px; font-size: 14px; word-wrap: break-word; }
+    .me { background: #1e3a8a; color: #fff; align-self: flex-end; border-bottom-right-radius: 2px; }
+    .other { background: #fff; color: #0f172a; align-self: flex-start; border-bottom-left-radius: 2px; }
+    .msg-time { font-size: 10px; opacity: 0.7; margin-top: 4px; text-align: right; }
+    .chat-input { display: flex; padding: 10px; background: #fff; gap: 8px; border-top: 1px solid #cbd5e1; }
+    .chat-input input { flex: 1; padding: 10px; border: 1px solid #cbd5e1; border-radius: 20px; outline: none; }
+    .empty { text-align: center; color: #64748b; margin-top: 40px; font-size: 14px; }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1 id="appTitle">Academy of Science</h1>
+    <p>Class 12th Study Material & Practice Sets</p>
+  </header>
+
+  <div class="container" id="pdfList">
+    <div class="empty">Loading study materials...</div>
+  </div>
+
+  <div id="viewerModal">
+    <div class="modal-bar">
+      <span id="viewerTitle" style="font-size:14px;font-weight:600;">Document</span>
+      <button class="btn" style="background:#ef4444;" onclick="closeViewer()">Close</button>
+    </div>
+    <iframe id="pdfFrame"></iframe>
+  </div>
+
+  <div id="pinModal">
+    <div class="pin-box">
+      <h3 style="color:#0f172a;">Enter Access Code</h3>
+      <input type="password" id="pinInput" maxlength="4" inputmode="numeric" placeholder="••••" />
+      <div style="display:flex; gap:8px;">
+        <button class="btn" style="flex:1; background:#64748b;" onclick="closeAll()">Cancel</button>
+        <button class="btn" style="flex:1;" onclick="verifyPin()">Unlock</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="chatModal">
+    <div class="modal-bar">
+      <span style="font-weight:600;">Notes Discussion</span>
+      <div style="display:flex; gap:6px;">
+        <button class="btn" style="background:#f59e0b; color:#000; padding:6px 10px;" onclick="clearChat()">Clear</button>
+        <button class="btn" style="background:#ef4444; padding:6px 10px;" onclick="closeAll()">Exit</button>
+      </div>
+    </div>
+    <div id="chatBox"></div>
+    <div class="chat-input">
+      <input type="text" id="msgInput" placeholder="Write a message..." onkeypress="if(event.key==='Enter') sendMsg()" />
+      <button class="btn" onclick="sendMsg()">Send</button>
+    </div>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getDatabase, ref, onValue, push, remove } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+    const firebaseConfig = {
+      databaseURL: "https://academy-notes-ddf59-default-rtdb.firebaseio.com/"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+    const SECRET_PIN = "3030";
+
+    let myId = localStorage.getItem("u_id");
+    if (!myId) {
+      myId = "u_" + Math.random().toString(36).substring(2, 9);
+      localStorage.setItem("u_id", myId);
+    }
+
+    const pdfListEl = document.getElementById("pdfList");
+    onValue(ref(db, "pdfs"), (snapshot) => {
+      const data = snapshot.val();
+      pdfListEl.innerHTML = "";
+      if (!data) {
+        pdfListEl.innerHTML = '<div class="empty">No PDFs uploaded yet.</div>';
+        return;
+      }
+      Object.entries(data).reverse().forEach(([key, item]) => {
+        const div = document.createElement("div");
+        div.className = "card";
+        div.innerHTML = `
+          <div>
+            <div class="card-title">${item.title || "Study Note"}</div>
+            <div class="card-sub">${item.subject || "Class 12th"}</div>
+          </div>
+          <button class="btn" onclick="openPdf('${item.title}', '${item.url}')">Open</button>
+        `;
+        pdfListEl.appendChild(div);
+      });
+    });
+
+    window.openPdf = (title, url) => {
+      let viewUrl = url;
+      const match = url.match(/\/d\/([a-zA-Z0-9_-]+)/);
+      if (match) {
+        viewUrl = `https://drive.google.com/file/d/${match[1]}/preview`;
+      }
+      document.getElementById("viewerTitle").innerText = title;
+      document.getElementById("pdfFrame").src = viewUrl;
+      document.getElementById("viewerModal").style.display = "flex";
+    };
+
+    window.closeViewer = () => {
+      document.getElementById("pdfFrame").src = "";
+      document.getElementById("viewerModal").style.display = "none";
+    };
+
+    let tapCount = 0, tapTimer;
+    document.getElementById("appTitle").addEventListener("click", () => {
+      tapCount++;
+      clearTimeout(tapTimer);
+      tapTimer = setTimeout(() => { tapCount = 0; }, 1500);
+      if (tapCount === 5) {
+        tapCount = 0;
+        document.getElementById("pinInput").value = "";
+        document.getElementById("pinModal").style.display = "flex";
+        document.getElementById("pinInput").focus();
+      }
+    });
+
+    window.verifyPin = () => {
+      if (document.getElementById("pinInput").value === SECRET_PIN) {
+        document.getElementById("pinModal").style.display = "none";
+        document.getElementById("chatModal").style.display = "flex";
+        loadChat();
+      } else {
+        alert("Wrong Code");
+        closeAll();
+      }
+    };
+
+    window.closeAll = () => {
+      document.getElementById("pinModal").style.display = "none";
+      document.getElementById("chatModal").style.display = "none";
+    };
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) closeAll();
+    });
+
+    let chatLoaded = false;
+    function loadChat() {
+      if (chatLoaded) return;
+      chatLoaded = true;
+      const chatBox = document.getElementById("chatBox");
+      onValue(ref(db, "secret_chat"), (snapshot) => {
+        const msgs = snapshot.val();
+        chatBox.innerHTML = "";
+        if (!msgs) return;
+        Object.values(msgs).forEach((m) => {
+          const div = document.createElement("div");
+          div.className = "msg " + (m.sender === myId ? "me" : "other");
+          div.innerHTML = `${m.text}<div class="msg-time">${m.time || ""}</div>`;
+          chatBox.appendChild(div);
+        });
+        chatBox.scrollTop = chatBox.scrollHeight;
+      });
+    }
+
+    window.sendMsg = () => {
+      const input = document.getElementById("msgInput");
+      const text = input.value.trim();
+      if (!text) return;
+      const now = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      push(ref(db, "secret_chat"), { sender: myId, text, time: now });
+      input.value = "";
+    };
+
+    window.clearChat = () => {
+      if (confirm("Delete all messages for both?")) {
+        remove(ref(db, "secret_chat"));
+      }
+    };
+  </script>
+</body>
+</html>
